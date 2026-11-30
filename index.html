@@ -254,7 +254,9 @@
     .fade-in { animation: fi .22s ease; }
     @keyframes fi { from{opacity:0;transform:translateY(5px)} to{opacity:1;transform:translateY(0)} }
 
-    /* ── новое в этой версии ── */
+    /* ── сессия, алерты, список аккаунтов ── */
+    :root { --orange: #f0892a; }
+
     .alert {
       font-size: 0.75rem; line-height: 1.65; color: var(--text);
       background: rgba(184,64,64,.08); border: 1px solid rgba(184,64,64,.3);
@@ -277,17 +279,78 @@
     .dir-btn:active { transform: scale(.99); }
     .dir-btn:disabled { opacity: .4; cursor: not-allowed; }
     .dir-names { font-family: 'Syne', sans-serif; font-weight: 700; font-size: .95rem; }
-    .dir-names .arr { color: var(--accent); margin: 0 6px; }
-    .dir-note { font-size: .65rem; color: var(--muted); letter-spacing: .04em; }
 
     .meta { font-size: .68rem; color: var(--muted); line-height: 1.7; margin-top: 8px; text-align: center; }
     .meta b { color: var(--text); font-weight: 400; }
 
     .footer-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 22px; }
     .accounts-line { font-size: .68rem; color: var(--muted); margin-top: 22px; line-height: 1.9; }
+    .accounts-line b { color: var(--text); font-weight: 400; }
     .linklike { background: none; border: none; color: var(--muted); font: inherit; cursor: pointer;
       text-decoration: underline; padding: 0; margin-left: 6px; }
     .linklike:hover { color: var(--text); }
+
+    /* ── круглые фото с оранжевой рамкой ── */
+    .ring img, .ring .av-fallback {
+      width: 100%; height: 100%; border-radius: 50%;
+      border: var(--ring-w, 4px) solid var(--orange); box-sizing: border-box;
+    }
+    .ring img { object-fit: cover; display: block; background: var(--surface2); }
+    .ring .av-fallback {
+      display: none; align-items: center; justify-content: center;
+      background: var(--surface2); color: var(--muted);
+      font-family: 'Syne', sans-serif; font-weight: 800; font-size: 2rem;
+    }
+
+    /* выбор «кто ты» */
+    .pick-grid { display: flex; gap: 28px; justify-content: center; padding: 10px 0 6px; }
+    .pick-card {
+      display: flex; flex-direction: column; align-items: center; gap: 14px;
+      background: none; border: none; cursor: pointer; color: var(--text); padding: 6px;
+      font-family: 'Syne', sans-serif; font-weight: 700; font-size: 1rem;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .pick-av { width: 120px; height: 120px; --ring-w: 4px; border-radius: 50%; transition: transform .2s, box-shadow .2s; }
+    .pick-card:hover .pick-av { transform: scale(1.05); box-shadow: 0 0 40px rgba(240,137,42,.3); }
+    .pick-card:active .pick-av { transform: scale(.98); }
+
+    .me-chip { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: .8rem; margin-bottom: 4px; }
+    .me-av { width: 30px; height: 30px; --ring-w: 2px; border-radius: 50%; }
+    .me-av .av-fallback { font-size: .8rem; }
+
+    /* крутящаяся пластинка */
+    .rec-wrap { position: relative; width: 220px; height: 220px; margin: 0 auto; border-radius: 50%; -webkit-tap-highlight-color: transparent; }
+    .record {
+      width: 100%; height: 100%; border-radius: 50%; padding: 24px; box-sizing: border-box;
+      --ring-w: 4px;
+      background: repeating-radial-gradient(circle at center, #0b0b0b 0 2px, #171717 2px 4px);
+      box-shadow: 0 0 0 1px #2a2a2a, 0 10px 40px rgba(0,0,0,.6), 0 0 70px rgba(240,137,42,.2);
+      animation: recspin 8s linear infinite;
+    }
+    @keyframes recspin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .record { animation: none; } }
+
+    .stop-overlay {
+      position: absolute; inset: 24px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(13,13,13,.62);
+      opacity: 0; pointer-events: none; transition: opacity .2s;
+    }
+    @media (hover: hover) { .rec-wrap:hover .stop-overlay { opacity: 1; pointer-events: auto; } }
+    .rec-wrap.armed .stop-overlay, .rec-wrap:focus-within .stop-overlay { opacity: 1; pointer-events: auto; }
+    .stop-btn {
+      width: 76px; height: 76px; border-radius: 50%; cursor: pointer;
+      border: 2px solid var(--orange); background: rgba(13,13,13,.85); color: var(--orange);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+      font-family: 'Syne', sans-serif; font-weight: 800; font-size: .62rem;
+      letter-spacing: .14em; text-transform: uppercase; transition: transform .15s;
+    }
+    .stop-btn:hover { transform: scale(1.06); }
+    .stop-btn:active { transform: scale(.96); }
+    .stop-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .stop-btn .sq { width: 14px; height: 14px; background: var(--orange); border-radius: 2px; }
+
+    .dj-btn .dj-label { text-align: center; line-height: 1.5; }
   </style>
 </head>
 <body>
@@ -299,16 +362,28 @@ const API_BASE = 'https://lastfm-together.hbpups.workers.dev';
 
 const PW_KEY = 'lft_pw';
 const PENDING_KEY = 'lft_pending';
+const ME_KEY = 'lft_me';
+
+// Фото лежат в репозитории рядом с index.html: sonya.webp и misha.webp
+const PEOPLE = {
+  sonya: { name: 'Соня', dat: 'Соне', photo: 'sonya.webp', initial: 'С' },
+  misha: { name: 'Миша', dat: 'Мише', photo: 'misha.webp', initial: 'М' },
+};
+const otherPerson = (p) => (p === 'sonya' ? 'misha' : 'sonya');
 
 // ─── Состояние ────────────────────────────────────────────────────────────────
 const S = {
   screen: 'loading',      // loading | login | main
-  renderedScreen: null,
+  view: null,             // что сейчас нарисовано
+  lastHtml: '',
   pw: '',
+  me: null,               // 'sonya' | 'misha' — кто за этим устройством
   data: null,             // последнее состояние с сервера
   skew: 0,                // разница часов сервера и устройства
   error: null,
   busy: false,
+  armed: false,           // на сенсорных экранах: показана кнопка «стоп»
+  armTimer: null,
   poll: null,
 };
 
@@ -333,6 +408,15 @@ function agoText(ts) {
   if (sec < 60) return `${sec} с назад`;
   if (sec < 3600) return `${Math.floor(sec / 60)} мин назад`;
   return `${Math.floor(sec / 3600)} ч назад`;
+}
+
+const slotOfPerson = (d, person) => (d.owners ? d.owners[person] : null);
+const personOfSlot = (d, slot) => (d.owners ? (d.owners.sonya === slot ? 'sonya' : 'misha') : null);
+
+// Фото человека; если файла нет — буква в кружке
+function avatar(person) {
+  const p = PEOPLE[person];
+  return `<img src="${p.photo}" alt="${esc(p.name)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="av-fallback">${p.initial}</div>`;
 }
 
 // ─── Запросы к серверу ────────────────────────────────────────────────────────
@@ -372,10 +456,11 @@ function startPolling() {
 function stopPolling() { if (S.poll) clearInterval(S.poll); S.poll = null; }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.screen === 'main') refresh(); });
 
-// «N с назад» обновляем без перерисовки всей страницы
-setInterval(() => {
+// «N с назад» обновляем без перерисовки страницы
+function tickAgo() {
   document.querySelectorAll('[data-ago]').forEach((el) => { el.textContent = agoText(Number(el.dataset.ago)); });
-}, 1000);
+}
+setInterval(tickAgo, 1000);
 
 // ─── Действия ─────────────────────────────────────────────────────────────────
 async function act(fn) {
@@ -392,10 +477,44 @@ async function act(fn) {
 const startSession = (from) => act(async () => setData(await api('/api/session/start', { method: 'POST', body: { from, device: deviceName() } })));
 const stopSession = () => act(async () => setData(await api('/api/session/stop', { method: 'POST', body: { device: deviceName() } })));
 
+function startMine() {
+  const slot = S.data && slotOfPerson(S.data, S.me);
+  if (slot) return startSession(slot);
+}
+
+function pickPerson(person) {
+  S.me = person;
+  try { localStorage.setItem(ME_KEY, person); } catch {}
+  render();
+}
+
+function changeMe() {
+  S.me = null;
+  try { localStorage.removeItem(ME_KEY); } catch {}
+  render();
+}
+
+function pickAccount(slot) {
+  return act(async () => setData(await api('/api/owners', { method: 'POST', body: { person: S.me, slot } })));
+}
+
+function resetOwners() {
+  if (!confirm('Сбросить, чей какой аккаунт Last.fm? Нужно будет выбрать заново.')) return;
+  return act(async () => setData(await api('/api/owners', { method: 'POST', body: { reset: true } })));
+}
+
+// На телефоне наведения нет: тап по пластинке показывает «стоп» на 4 секунды
+function armRecord() {
+  S.armed = true;
+  clearTimeout(S.armTimer);
+  S.armTimer = setTimeout(() => { S.armed = false; render(); }, 4000);
+  render();
+}
+
 function disconnectAccount(slot) {
   const name = S.data.accounts[slot]?.username || 'аккаунт';
   if (!confirm(`Отключить ${name}? Придётся войти через Last.fm заново.`)) return;
-  act(async () => setData(await api('/api/auth/disconnect', { method: 'POST', body: { slot, device: deviceName() } })));
+  return act(async () => setData(await api('/api/auth/disconnect', { method: 'POST', body: { slot, device: deviceName() } })));
 }
 
 function doAuth(slot) {
@@ -417,7 +536,8 @@ async function processPending() {
 
 function logout(message) {
   localStorage.removeItem(PW_KEY);
-  S.pw = ''; S.data = null; stopPolling();
+  try { localStorage.removeItem(ME_KEY); } catch {}
+  S.pw = ''; S.me = null; S.data = null; stopPolling();
   S.screen = 'login'; S.error = message || null;
   render();
 }
@@ -441,6 +561,10 @@ async function submitLogin() {
 
 // ─── Экраны ───────────────────────────────────────────────────────────────────
 const hdr = () => `<div class="header"><div class="logo">last<span>.fm</span> together</div><div class="logo-sub">sync</div></div>`;
+
+function renderLoading() {
+  return `${hdr()}<div class="auth-box"><div class="spinner"></div></div>`;
+}
 
 function renderLogin() {
   const misconfigured = API_BASE.includes('YOUR-SUBDOMAIN');
@@ -506,62 +630,87 @@ function renderSetup(d) {
     <div class="footer-row"><button class="btn btn-ghost btn-sm" onclick="logout()">выйти с этого устройства</button></div>`;
 }
 
+// Шаг 1: «Это Соня или Миша?»
+function renderPick1() {
+  return `${hdr()}
+    <div class="section">
+      <div class="section-label">это кто?</div>
+      <div class="pick-grid">
+        ${['sonya', 'misha'].map((p) => `
+          <button class="pick-card" onclick="pickPerson('${p}')">
+            <div class="pick-av ring">${avatar(p)}</div>${PEOPLE[p].name}
+          </button>`).join('')}
+      </div>
+      <div class="meta">Устройство запомнит выбор. Сменить его можно внизу страницы.</div>
+    </div>
+    <div class="footer-row"><button class="btn btn-ghost btn-sm" onclick="logout()">выйти с этого устройства</button></div>`;
+}
+
+// Шаг 2 (один раз за всё время): какой аккаунт Last.fm чей
+function renderPick2(d) {
+  const name = PEOPLE[S.me].name;
+  return `${hdr()}
+    <div class="section">
+      <div class="section-label">${name}, какой из аккаунтов Last.fm твой?</div>
+      <div class="dir-grid">
+        <button class="dir-btn" onclick="pickAccount('a')" ${S.busy ? 'disabled' : ''}><span class="dir-names">${esc(d.accounts.a.username)}</span></button>
+        <button class="dir-btn" onclick="pickAccount('b')" ${S.busy ? 'disabled' : ''}><span class="dir-names">${esc(d.accounts.b.username)}</span></button>
+      </div>
+      <div class="meta">Это спрашивается один раз, дальше все устройства будут знать, чей какой аккаунт.</div>
+    </div>
+    ${S.error ? `<div class="error-msg">${esc(S.error)}</div>` : ''}
+    <div class="footer-row"><button class="btn btn-ghost btn-sm" onclick="changeMe()">это не ${name}</button></div>`;
+}
+
+// Сессия не идёт: большая круглая кнопка
+function renderIdle() {
+  const me = PEOPLE[S.me], partner = PEOPLE[otherPerson(S.me)];
+  return `
+    <div class="me-chip"><div class="me-av ring">${avatar(S.me)}</div><span>${me.name}</span></div>
+    <div class="dj-area">
+      <button class="dj-btn off" onclick="startMine()" ${S.busy ? 'disabled' : ''}>
+        <div class="dj-icon">♫</div>
+        <div class="dj-label">начать<br>DJ mode</div>
+      </button>
+      <div class="dj-caption"><div class="dj-caption-text">твои треки пойдут ${partner.dat}</div></div>
+      <div class="meta">сейчас сессия не идёт ни на одном устройстве</div>
+    </div>`;
+}
+
+// Сессия идёт: крутится фото того, чья музыка играет; при наведении появляется «стоп»
 function renderSession(d) {
   const s = d.session;
-  const from = d.accounts[s.from].username, to = d.accounts[s.to].username;
+  const person = personOfSlot(d, s.from);
   const np = s.nowPlaying;
   return `
-    <div class="flow-row active">
-      <span class="flow-name">${esc(from)}</span><span class="flow-spacer"></span>
-      <span class="flow-arrow">→</span><span class="flow-spacer"></span>
-      <span class="flow-name">${esc(to)}</span>
-    </div>
     <div class="dj-area">
-      <button class="dj-btn on" onclick="stopSession()" ${S.busy ? 'disabled' : ''}>
-        <div class="waveform"><div class="wb"></div><div class="wb"></div><div class="wb"></div><div class="wb"></div><div class="wb"></div></div>
-        <div class="dj-label">стоп</div>
-      </button>
-      <div class="dj-caption"><div class="dj-caption-text active">идёт синхронизация · ${s.synced} за сессию</div></div>
-      <div class="meta">запущено с <b>${esc(s.startedBy)}</b> в ${hhmm(s.startedAt)}<br>
-        последняя проверка: <span data-ago="${s.lastSyncAt || ''}">${agoText(s.lastSyncAt)}</span><br>
-        работает на сервере: вкладку можно закрыть</div>
+      <div class="rec-wrap ${S.armed ? 'armed' : ''}" onclick="armRecord()">
+        <div class="record ring">${avatar(person)}</div>
+        <div class="stop-overlay">
+          <button class="stop-btn" onclick="event.stopPropagation();stopSession()" ${S.busy ? 'disabled' : ''}><span class="sq"></span>стоп</button>
+        </div>
+      </div>
+      <div class="dj-caption"><div class="dj-caption-text active">${PEOPLE[person].name} транслирует свою музыку</div></div>
+      <div class="meta">запущено с <b>${esc(s.startedBy)}</b> в ${hhmm(s.startedAt)} · ${s.synced} за сессию<br>
+        последняя проверка: <span data-ago="${s.lastSyncAt || ''}"></span></div>
     </div>
     <div class="np active">
-      <div class="np-label"><div class="live"></div>сейчас играет у ${esc(from)}</div>
+      <div class="np-label"><div class="live"></div>сейчас играет</div>
       ${np ? `<div class="np-track">${esc(np.title)}</div><div class="np-artist">${esc(np.artist)}${np.album ? ' · ' + esc(np.album) : ''}</div>`
            : `<div class="np-empty">ничего не играет</div>`}
     </div>`;
 }
 
-function renderIdle(d) {
-  const a = esc(d.accounts.a.username), b = esc(d.accounts.b.username);
-  return `
-    <div class="section" style="margin-top:8px">
-      <div class="section-label">слушаем вместе: чья музыка играет?</div>
-      <div class="dir-grid">
-        <button class="dir-btn" onclick="startSession('a')" ${S.busy ? 'disabled' : ''}>
-          <span class="dir-names">${a}<span class="arr">→</span>${b}</span><span class="dir-note">треки ${a} копируются ${b}</span>
-        </button>
-        <button class="dir-btn" onclick="startSession('b')" ${S.busy ? 'disabled' : ''}>
-          <span class="dir-names">${b}<span class="arr">→</span>${a}</span><span class="dir-note">треки ${b} копируются ${a}</span>
-        </button>
-      </div>
-      <div class="meta">сейчас сессия не идёт ни на одном устройстве</div>
-    </div>`;
-}
-
-function renderMain() {
-  const d = S.data;
-  if (!d) return `${hdr()}<div class="auth-box"><div class="spinner"></div></div>`;
-  if (!d.accounts.a || !d.accounts.b) return renderSetup(d);
-
+function renderMain(d) {
   const logHtml = d.log.length
     ? d.log.map((e) => `<div class="log-row"><span class="log-t">${hhmm(e.t)}</span><span class="log-m ${esc(e.type)}">${esc(e.text)}</span></div>`).join('')
     : `<div class="log-empty">пока тихо…</div>`;
 
+  const accountLine = (slot) => `<b>${PEOPLE[personOfSlot(d, slot)].name}</b> · ${esc(d.accounts[slot].username)}<button class="linklike" onclick="disconnectAccount('${slot}')">отключить</button>`;
+
   return `${hdr()}
     ${alertHtml(d)}
-    ${d.session ? renderSession(d) : renderIdle(d)}
+    ${d.session ? renderSession(d) : renderIdle()}
     ${S.error === 'offline' ? `<div class="error-msg">Нет связи с сервером. Если сессия идёт, она продолжается; показанное здесь может быть устаревшим.</div>`
       : S.error ? `<div class="error-msg">${esc(S.error)}</div>` : ''}
     <div class="stats" style="margin-top:14px">
@@ -570,24 +719,62 @@ function renderMain() {
     </div>
     <div class="section" style="margin-top:10px"><div class="section-label">лог</div><div class="log">${logHtml}</div></div>
     <div class="accounts-line">
-      ${esc(d.accounts.a.username)}<button class="linklike" onclick="disconnectAccount('a')">отключить</button><br>
-      ${esc(d.accounts.b.username)}<button class="linklike" onclick="disconnectAccount('b')">отключить</button>
+      ${accountLine('a')}<br>${accountLine('b')}<br>
+      <button class="linklike" style="margin-left:0" onclick="resetOwners()">аккаунты перепутаны?</button>
     </div>
-    <div class="footer-row"><button class="btn btn-ghost btn-sm" onclick="logout()">выйти с этого устройства</button></div>`;
+    <div class="footer-row">
+      <button class="btn btn-ghost btn-sm" onclick="changeMe()">это не ${PEOPLE[S.me].name}</button>
+      <button class="btn btn-ghost btn-sm" onclick="logout()">выйти с этого устройства</button>
+    </div>`;
+}
+
+function renderOffline() {
+  return `${hdr()}
+    <div class="card">
+      <p style="font-size:.78rem;color:var(--muted);line-height:1.65;margin-bottom:14px">Нет связи с сервером. Если сессия идёт, она продолжается. Проверю ещё раз через несколько секунд.</p>
+      <button class="btn btn-primary btn-full" onclick="refresh()">Попробовать сейчас</button>
+    </div>`;
+}
+
+function currentView() {
+  if (S.screen === 'login') return 'login';
+  if (S.screen === 'main' && !S.data && S.error === 'offline') return 'offline';
+  if (S.screen !== 'main' || !S.data) return 'loading';
+  const d = S.data;
+  if (!d.accounts.a || !d.accounts.b) return 'setup';
+  if (!S.me) return 'pick1';
+  if (!d.owners) return 'pick2';
+  return 'main';
+}
+
+// Пластинка крутится по часам, а не с начала: после перерисовки вращение не дёргается
+function syncAnim() {
+  document.querySelectorAll('.record').forEach((el) => { el.style.animationDelay = `-${Date.now() % 8000}ms`; });
+  tickAgo();
 }
 
 function render() {
-  const animate = S.renderedScreen !== S.screen;
-  S.renderedScreen = S.screen;
-  let html;
-  if (S.screen === 'login') html = renderLogin();
-  else if (S.screen === 'main') html = renderMain();
-  else html = `${hdr()}<div class="auth-box"><div class="spinner"></div></div>`;
-  const app = document.getElementById('app');
-  // пока человек вводит пароль, не трогаем поле при перерисовке
-  const typed = S.screen === 'login' ? document.getElementById('pw')?.value : null;
-  app.innerHTML = `<div class="${animate ? 'fade-in' : ''}">${html}</div>`;
+  const view = currentView();
+  const d = S.data;
+  const html = {
+    login: renderLogin,
+    loading: renderLoading,
+    offline: renderOffline,
+    setup: () => renderSetup(d),
+    pick1: renderPick1,
+    pick2: () => renderPick2(d),
+    main: () => renderMain(d),
+  }[view]();
+
+  // ничего не изменилось — не трогаем страницу (иначе пластинка и наведение «моргали» бы каждые 5 секунд)
+  if (view === S.view && html === S.lastHtml) return;
+  const animate = view !== S.view;
+  S.view = view; S.lastHtml = html;
+
+  const typed = view === 'login' ? document.getElementById('pw')?.value : null;
+  document.getElementById('app').innerHTML = `<div class="${animate ? 'fade-in' : ''}">${html}</div>`;
   if (typed) document.getElementById('pw').value = typed;
+  syncAnim();
 }
 
 // ─── Старт ────────────────────────────────────────────────────────────────────
@@ -598,6 +785,10 @@ async function init() {
     try { localStorage.setItem(PENDING_KEY, JSON.stringify({ slot: p.get('auth'), token: p.get('token') })); } catch {}
     history.replaceState({}, '', location.pathname);
   }
+
+  let me = null;
+  try { me = localStorage.getItem(ME_KEY); } catch {}
+  S.me = PEOPLE[me] ? me : null;
 
   S.pw = localStorage.getItem(PW_KEY) || '';
   if (!S.pw) { S.screen = 'login'; render(); return; }
@@ -611,6 +802,7 @@ async function init() {
   } catch (e) {
     if (e.status === 401) return logout('Пароль больше не подходит');
     S.screen = 'main'; S.error = 'offline';
+    startPolling();
   }
   render();
 }
