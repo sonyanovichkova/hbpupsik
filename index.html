@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>lastfm together</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -25,12 +25,15 @@
       --green: #4a9870;
     }
 
+    /* Файл cm.otf лежит в репозитории рядом с index.html */
+    @font-face { font-family: 'Commit Mono'; src: url('cm.otf') format('opentype'); font-weight: 400; font-style: normal; font-display: swap; }
+
     html { font-size: 14px; }
 
     body {
       background: var(--bg);
       color: var(--text);
-      font-family: 'DM Mono', monospace;
+      font-family: 'Commit Mono', ui-monospace, monospace;
       min-height: 100vh;
       display: flex;
       justify-content: center;
@@ -75,7 +78,7 @@
       width: 100%; background: var(--surface2);
       border: 1px solid var(--border2); border-radius: 5px;
       padding: 10px 12px; color: var(--text);
-      font-family: 'DM Mono', monospace; font-size: 0.85rem;
+      font-family: 'Commit Mono', ui-monospace, monospace; font-size: 0.85rem;
       outline: none; transition: border-color 0.15s;
     }
     .field input:focus { border-color: var(--accent); }
@@ -85,7 +88,7 @@
       display: inline-flex; align-items: center;
       justify-content: center; gap: 7px;
       padding: 10px 16px; border-radius: 5px;
-      font-family: 'DM Mono', monospace;
+      font-family: 'Commit Mono', ui-monospace, monospace;
       font-size: 0.78rem; letter-spacing: 0.04em;
       cursor: pointer; border: none;
       transition: all 0.15s; text-decoration: none;
@@ -204,6 +207,10 @@
     }
     .live { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); animation: blink 1.2s ease-in-out infinite; }
     @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.15} }
+    .np-row { display: flex; align-items: center; gap: 12px; }
+    .np-text { min-width: 0; flex: 1; }
+    .np-cover { width: 52px; height: 52px; flex: none; border-radius: 6px; background: #222; display: flex; align-items: center; justify-content: center; color: var(--muted2); font-size: 1.2rem; overflow: hidden; }
+    .np-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .np-track { font-family:'Syne',sans-serif; font-size:.92rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .np-artist { font-size:.76rem; color:var(--muted); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .np-empty { font-size:.76rem; color:var(--muted2); font-style:italic; }
@@ -273,7 +280,7 @@
       width: 100%; text-align: left; cursor: pointer;
       background: var(--surface); border: 1px solid var(--border2); border-radius: 8px;
       padding: 16px 16px; color: var(--text);
-      font-family: 'DM Mono', monospace; transition: all .15s;
+      font-family: 'Commit Mono', ui-monospace, monospace; transition: all .15s;
     }
     .dir-btn:hover { border-color: var(--accent); background: var(--accent-faint); }
     .dir-btn:active { transform: scale(.99); }
@@ -696,7 +703,10 @@ function renderSession(d) {
     </div>
     <div class="np active">
       <div class="np-label"><div class="live"></div>сейчас играет</div>
-      ${np ? `<div class="np-track">${esc(np.title)}</div><div class="np-artist">${esc(np.artist)}${np.album ? ' · ' + esc(np.album) : ''}</div>`
+      ${np ? `<div class="np-row">
+          <div class="np-cover">${np.image ? `<img src="${esc(np.image)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : '♫'}</div>
+          <div class="np-text"><div class="np-track">${esc(np.title)}</div><div class="np-artist">${esc(np.artist)}${np.album ? ' · ' + esc(np.album) : ''}</div></div>
+        </div>`
            : `<div class="np-empty">ничего не играет</div>`}
     </div>`;
 }
