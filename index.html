@@ -6,7 +6,6 @@
   <title>lastfm together</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -254,400 +253,365 @@
 
     .fade-in { animation: fi .22s ease; }
     @keyframes fi { from{opacity:0;transform:translateY(5px)} to{opacity:1;transform:translateY(0)} }
+
+    /* ── новое в этой версии ── */
+    .alert {
+      font-size: 0.75rem; line-height: 1.65; color: var(--text);
+      background: rgba(184,64,64,.08); border: 1px solid rgba(184,64,64,.3);
+      border-left: 2px solid var(--red); border-radius: 6px;
+      padding: 12px 14px; margin-bottom: 20px;
+    }
+    .alert b { color: var(--text); font-weight: 500; }
+    .alert .alert-actions { margin-top: 10px; }
+    .alert .hint { color: var(--muted); margin-top: 8px; }
+
+    .dir-grid { display: grid; gap: 10px; }
+    .dir-btn {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      width: 100%; text-align: left; cursor: pointer;
+      background: var(--surface); border: 1px solid var(--border2); border-radius: 8px;
+      padding: 16px 16px; color: var(--text);
+      font-family: 'DM Mono', monospace; transition: all .15s;
+    }
+    .dir-btn:hover { border-color: var(--accent); background: var(--accent-faint); }
+    .dir-btn:active { transform: scale(.99); }
+    .dir-btn:disabled { opacity: .4; cursor: not-allowed; }
+    .dir-names { font-family: 'Syne', sans-serif; font-weight: 700; font-size: .95rem; }
+    .dir-names .arr { color: var(--accent); margin: 0 6px; }
+    .dir-note { font-size: .65rem; color: var(--muted); letter-spacing: .04em; }
+
+    .meta { font-size: .68rem; color: var(--muted); line-height: 1.7; margin-top: 8px; text-align: center; }
+    .meta b { color: var(--text); font-weight: 400; }
+
+    .footer-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 22px; }
+    .accounts-line { font-size: .68rem; color: var(--muted); margin-top: 22px; line-height: 1.9; }
+    .linklike { background: none; border: none; color: var(--muted); font: inherit; cursor: pointer;
+      text-decoration: underline; padding: 0; margin-left: 6px; }
+    .linklike:hover { color: var(--text); }
   </style>
 </head>
 <body>
 <div id="app"></div>
 <script>
-// ─── State ────────────────────────────────────────────────────────────────────
+// ─── Настройка ────────────────────────────────────────────────────────────────
+// Адрес твоего Cloudflare Worker (его печатает `wrangler deploy`).
+const API_BASE = 'https://lastfm-together.hbpups.workers.dev';
+
+const PW_KEY = 'lft_pw';
+const PENDING_KEY = 'lft_pending';
+
+// ─── Состояние ────────────────────────────────────────────────────────────────
 const S = {
-  screen: 'loading',
-  apiKey: '', apiSecret: '',
-  me:      { username: '', sessionKey: '' },
-  partner: { username: '', sessionKey: '' },
-  djMode: false,
-  pollTimer: null,
-  lastTimestamp: null,
-  totalSynced: 0,
-  sessionSynced: 0,
-  log: [],
-  nowPlaying: null,
-  lastError: null,
-  pendingWhich: null,
+  screen: 'loading',      // loading | login | main
+  renderedScreen: null,
+  pw: '',
+  data: null,             // последнее состояние с сервера
+  skew: 0,                // разница часов сервера и устройства
+  error: null,
+  busy: false,
+  poll: null,
 };
 
-// ─── Storage ──────────────────────────────────────────────────────────────────
-function load() {
-  try {
-    const d = JSON.parse(localStorage.getItem('lft_v3') || '{}');
-    S.apiKey      = d.apiKey || '';
-    S.apiSecret   = d.apiSecret || '';
-    S.me          = d.me      || { username:'', sessionKey:'' };
-    S.partner     = d.partner || { username:'', sessionKey:'' };
-    S.totalSynced = d.totalSynced || 0;
-  } catch(e){}
-}
-function save() {
-  localStorage.setItem('lft_v3', JSON.stringify({
-    apiKey: S.apiKey, apiSecret: S.apiSecret,
-    me: S.me, partner: S.partner, totalSynced: S.totalSynced,
-  }));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function deviceName() {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return 'iPhone';
+  if (/iPad/.test(ua)) return 'iPad';
+  if (/Android/.test(ua)) return 'Android';
+  if (/Macintosh|Mac OS/.test(ua)) return 'Mac';
+  if (/Windows/.test(ua)) return 'Windows';
+  if (/Linux/.test(ua)) return 'Linux';
+  return 'браузер';
 }
 
-// ─── API ──────────────────────────────────────────────────────────────────────
-const API = 'https://ws.audioscrobbler.com/2.0/';
+const hhmm = (ts) => new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
-function sig(params) {
-  const str = Object.keys(params).filter(k => k !== 'format').sort()
-    .map(k => k + params[k]).join('') + S.apiSecret;
-  return md5(str);
-}
-async function apiPost(params) {
-  const s = sig(params);
-  const body = new URLSearchParams({...params, api_sig:s, format:'json'});
-  const r = await fetch(API, { method:'POST',
-    headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:body.toString() });
-  const d = await r.json();
-  if (d.error) throw new Error(`[${d.error}] ${d.message}`);
-  return d;
-}
-async function apiGet(params) {
-  const r = await fetch(API + '?' + new URLSearchParams({...params, format:'json'}));
-  const d = await r.json();
-  if (d.error) throw new Error(`[${d.error}] ${d.message}`);
-  return d;
+function agoText(ts) {
+  if (!ts) return 'ещё не проверяли';
+  const sec = Math.max(0, Math.round((Date.now() + S.skew - ts) / 1000));
+  if (sec < 60) return `${sec} с назад`;
+  if (sec < 3600) return `${Math.floor(sec / 60)} мин назад`;
+  return `${Math.floor(sec / 3600)} ч назад`;
 }
 
-async function exchangeToken(token) {
-  const d = await apiPost({ method:'auth.getSession', api_key:S.apiKey, token });
-  return { username: d.session.name, sessionKey: d.session.key };
-}
-
-async function getNowPlaying(username) {
-  const d = await apiGet({ method:'user.getRecentTracks', user:username, api_key:S.apiKey, limit:1 });
-  let t = d.recenttracks?.track || [];
-  if (!Array.isArray(t)) t = [t];
-  const np = t.find(x => x['@attr']?.nowplaying === 'true');
-  if (!np) return null;
-  return { artist: np.artist?.['#text']||'', title: np.name||'', album: np.album?.['#text']||'' };
-}
-
-async function getNewTracks(username, since) {
-  const d = await apiGet({ method:'user.getRecentTracks', user:username, api_key:S.apiKey, from:since, limit:50 });
-  let t = d.recenttracks?.track || [];
-  if (!Array.isArray(t)) t = [t];
-  return t
-    .filter(x => x.date && !x['@attr']?.nowplaying)
-    .map(x => ({
-      artist: x.artist?.['#text']||'',
-      title:  x.name||'',
-      album:  x.album?.['#text']||'',
-      timestamp: parseInt(x.date?.uts||0),
-    }));
-}
-
-async function scrobble(tracks, sk) {
-  if (!tracks.length) return 0;
-  const batch = tracks.slice(0,50);
-  const p = { method:'track.scrobble', api_key:S.apiKey, sk };
-  batch.forEach((t,i) => {
-    p[`artist[${i}]`]    = t.artist;
-    p[`track[${i}]`]     = t.title;
-    p[`timestamp[${i}]`] = t.timestamp;
-    if (t.album) p[`album[${i}]`] = t.album;
+// ─── Запросы к серверу ────────────────────────────────────────────────────────
+async function api(path, { method = 'GET', body } = {}) {
+  const res = await fetch(API_BASE + path, {
+    method,
+    headers: { Authorization: 'Bearer ' + S.pw, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
   });
-  await apiPost(p);
-  return batch.length;
+  let data = {};
+  try { data = await res.json(); } catch {}
+  if (res.status === 401) { const e = new Error('Неверный пароль'); e.status = 401; throw e; }
+  if (!res.ok) { const e = new Error(data.message || data.error || `Ошибка сервера (${res.status})`); e.status = res.status; throw e; }
+  return data;
 }
 
-// ─── DJ loop ──────────────────────────────────────────────────────────────────
-async function tick() {
-  if (!S.partner.sessionKey) {
-    stopDJ();
-    S.lastError = 'session_missing';
-    render();
-    return;
-  }
+function setData(d) {
+  S.data = d;
+  S.skew = d.serverTime - Date.now();
+}
+
+async function refresh() {
   try {
-    const since = S.lastTimestamp || (Math.floor(Date.now()/1000) - 60);
-    S.nowPlaying = await getNowPlaying(S.me.username);
-    const tracks = await getNewTracks(S.me.username, since);
-    if (tracks.length) {
-      const sorted = [...tracks].sort((a,b) => a.timestamp - b.timestamp);
-      const n = await scrobble(sorted, S.partner.sessionKey);
-      S.lastTimestamp   = Math.max(...sorted.map(t=>t.timestamp)) + 1;
-      S.totalSynced     += n;
-      S.sessionSynced   += n;
-      save();
-      const last = sorted[sorted.length-1];
-      addLog(`скробблено ${n}: ${last.artist} — ${last.title}`, 'ok');
-    }
-    S.lastError = null;
-  } catch(e) {
-    if (e.message.includes('[17]')) {
-      stopDJ();
-      S.lastError = 'session_invalid';
-    } else {
-      S.lastError = e.message;
-      addLog(`ошибка: ${e.message}`, 'err');
-    }
+    setData(await api('/api/state'));
+    if (S.error === 'offline') S.error = null;
+  } catch (e) {
+    if (e.status === 401) return logout('Пароль больше не подходит');
+    S.error = 'offline';
   }
   render();
 }
 
-function startDJ() {
-  S.djMode = true;
-  S.sessionSynced = 0;
-  S.lastTimestamp = Math.floor(Date.now()/1000);
-  addLog(`♫ DJ mode: ${S.me.username} → ${S.partner.username}`, 'hi');
-  tick();
-  S.pollTimer = setInterval(tick, 30000);
-  render();
+function startPolling() {
+  stopPolling();
+  S.poll = setInterval(() => { if (!document.hidden && S.screen === 'main') refresh(); }, 5000);
 }
-function stopDJ() {
-  S.djMode = false;
-  clearInterval(S.pollTimer); S.pollTimer = null;
-  S.nowPlaying = null;
-  addLog(`стоп · ${S.sessionSynced} треков за сессию`, 'hi');
-  render();
+function stopPolling() { if (S.poll) clearInterval(S.poll); S.poll = null; }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.screen === 'main') refresh(); });
+
+// «N с назад» обновляем без перерисовки всей страницы
+setInterval(() => {
+  document.querySelectorAll('[data-ago]').forEach((el) => { el.textContent = agoText(Number(el.dataset.ago)); });
+}, 1000);
+
+// ─── Действия ─────────────────────────────────────────────────────────────────
+async function act(fn) {
+  if (S.busy) return;
+  S.busy = true; S.error = null; render();
+  try { await fn(); }
+  catch (e) {
+    if (e.status === 401) { S.busy = false; return logout('Неверный пароль'); }
+    S.error = e.message;
+  }
+  S.busy = false; render();
 }
 
-function addLog(text, type='') {
-  S.log.unshift({ time: new Date().toTimeString().slice(0,5), text, type });
-  if (S.log.length > 60) S.log.pop();
+const startSession = (from) => act(async () => setData(await api('/api/session/start', { method: 'POST', body: { from, device: deviceName() } })));
+const stopSession = () => act(async () => setData(await api('/api/session/stop', { method: 'POST', body: { device: deviceName() } })));
+
+function disconnectAccount(slot) {
+  const name = S.data.accounts[slot]?.username || 'аккаунт';
+  if (!confirm(`Отключить ${name}? Придётся войти через Last.fm заново.`)) return;
+  act(async () => setData(await api('/api/auth/disconnect', { method: 'POST', body: { slot, device: deviceName() } })));
 }
 
-// ─── OAuth ────────────────────────────────────────────────────────────────────
-function authUrl(which) {
-  const cb = encodeURIComponent(location.origin + location.pathname + `?auth=${which}`);
-  return `https://www.last.fm/api/auth/?api_key=${S.apiKey}&cb=${cb}`;
+function doAuth(slot) {
+  const cb = encodeURIComponent(location.origin + location.pathname + `?auth=${slot}`);
+  location.href = `https://www.last.fm/api/auth/?api_key=${encodeURIComponent(S.data.apiKey)}&cb=${cb}`;
 }
-async function handleCallback() {
-  const p = new URLSearchParams(location.search);
-  const which = p.get('auth'), token = p.get('token');
-  if (!which || !token) return false;
-  history.replaceState({}, '', location.pathname);
-  if (!S.apiKey || !S.apiSecret) { S.screen='setup'; S.lastError='Сначала нужно ввести API ключи'; return true; }
-  S.screen = 'auth_pending'; S.pendingWhich = which; render();
+
+async function processPending() {
+  let pending = null;
+  try { pending = JSON.parse(localStorage.getItem(PENDING_KEY) || 'null'); } catch {}
+  localStorage.removeItem(PENDING_KEY);
+  if (!pending) return;
   try {
-    const session = await exchangeToken(token);
-    if (which === 'me') S.me = session;
-    else S.partner = session;
-    save(); S.lastError = null;
-  } catch(e) { S.lastError = `Ошибка: ${e.message}`; }
-  S.screen = 'connect'; render(); return true;
+    setData(await api('/api/auth/exchange', { method: 'POST', body: pending }));
+  } catch (e) {
+    S.error = e.message;
+  }
 }
-function doAuth(which) { save(); location.href = authUrl(which); }
-function reconnectPartner() {
-  S.partner = { username: '', sessionKey: '' };
-  S.lastError = null;
-  save();
-  S.screen = 'connect';
+
+function logout(message) {
+  localStorage.removeItem(PW_KEY);
+  S.pw = ''; S.data = null; stopPolling();
+  S.screen = 'login'; S.error = message || null;
   render();
 }
-function hardReset() {
-  if (!confirm('Сбросить все данные? API ключи тоже придётся ввести заново.')) return;
-  localStorage.removeItem('lft_v3');
-  location.reload();
-}
-function disconnect(which) {
-  if (which==='me') S.me={username:'',sessionKey:''};
-  else S.partner={username:'',sessionKey:''};
-  save(); render();
+
+async function submitLogin() {
+  const pw = document.getElementById('pw').value;
+  if (!pw) return;
+  S.pw = pw; S.busy = true; S.error = null; render();
+  try {
+    setData(await api('/api/state'));
+    localStorage.setItem(PW_KEY, pw);
+    await processPending();
+    S.screen = 'main';
+    startPolling();
+  } catch (e) {
+    S.pw = '';
+    S.error = e.status === 401 ? 'Неверный пароль' : `Сервер не отвечает: ${e.message}`;
+  }
+  S.busy = false; render();
 }
 
-// ─── Screens ──────────────────────────────────────────────────────────────────
-const hdr = () => `<div class="header">
-  <div class="logo">last<span>.fm</span> together</div>
-  <div class="logo-sub">sync</div>
-</div>`;
+// ─── Экраны ───────────────────────────────────────────────────────────────────
+const hdr = () => `<div class="header"><div class="logo">last<span>.fm</span> together</div><div class="logo-sub">sync</div></div>`;
 
-/* Setup */
-function renderSetup() {
-  document.getElementById('app').innerHTML = `<div class="fade-in">
-    ${hdr()}
+function renderLogin() {
+  const misconfigured = API_BASE.includes('YOUR-SUBDOMAIN');
+  return `${hdr()}
     <div class="section">
-      <div class="section-label">API ключи</div>
+      <div class="section-label">вход</div>
       <div class="card">
         <div class="field">
-          <label>API Key</label>
-          <input id="k" type="text" placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" value="${S.apiKey}">
-        </div>
-        <div class="field">
-          <label>Shared Secret</label>
-          <input id="s" type="password" placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" value="${S.apiSecret}">
+          <label>Пароль</label>
+          <input id="pw" type="password" autocomplete="current-password" placeholder="••••••••"
+            onkeydown="if(event.key==='Enter')submitLogin()">
         </div>
         <div class="btn-row">
-          <button class="btn btn-primary btn-full" onclick="saveSetup()">Сохранить →</button>
+          <button class="btn btn-primary btn-full" onclick="submitLogin()" ${S.busy ? 'disabled' : ''}>
+            ${S.busy ? '<span class="spinner"></span>' : 'Войти →'}
+          </button>
         </div>
-        ${S.lastError ? `<div class="error-msg">${S.lastError}</div>` : ''}
-        <div class="notice" style="margin-top:14px">
-          Создай приложение на <a href="https://www.last.fm/api/account/create" target="_blank">last.fm/api/account/create</a>.
-          Callback URL оставь пустым — вернёшься и заполнишь после деплоя на GitHub Pages.<br><br>
-          <strong>Эти же ключи используются на обоих компах.</strong>
-        </div>
+        ${S.error ? `<div class="error-msg">${esc(S.error)}</div>` : ''}
+        ${misconfigured ? `<div class="error-msg">В index.html не указан адрес сервера: замени YOUR-SUBDOMAIN в строке API_BASE.</div>` : ''}
+        <div class="notice">Пароль общий на двоих, он задаётся на сервере. После входа устройство его запоминает, и логиниться в Last.fm заново не нужно.</div>
       </div>
-    </div>
+    </div>`;
+}
+
+function alertHtml(d) {
+  const al = d.alert;
+  if (!al) return '';
+  if (al.type === 'reauth') {
+    const who = esc(d.accounts[al.slot]?.username || 'аккаунту');
+    const what = al.step === 'scrobble' ? 'запись скробблов' : 'чтение истории';
+    return `<div class="alert">Сессия остановлена: Last.fm не пускает к аккаунту <b>${who}</b> (${what}). Подключи его заново.
+      <div class="alert-actions"><button class="btn btn-primary btn-sm" onclick="doAuth('${al.slot}')">Переподключить →</button></div>
+      ${al.step === 'read' ? '<div class="hint">Если после переподключения будет то же самое, проверь настройки приватности Last.fm: возможно, скрыта история прослушиваний.</div>' : ''}
+    </div>`;
+  }
+  if (al.type === 'apikey') {
+    return `<div class="alert">Сессия остановлена: Last.fm не принимает API-ключ. Возможно, закончилась подписка Pro на аккаунте, которому принадлежит ключ.
+      <div class="hint">${esc(al.message)}</div></div>`;
+  }
+  return `<div class="alert">Сессия остановлена после серии ошибок подряд.<div class="hint">${esc(al.message || '')}</div></div>`;
+}
+
+function accountBlock(slot, acc, label) {
+  if (acc) {
+    return `<div class="user-pill"><div class="user-pill-left"><div class="dot on"></div>
+      <div><div class="pill-label">${label}</div><div class="pill-name">${esc(acc.username)}</div></div></div></div>`;
+  }
+  return `<div class="card">
+    <p style="font-size:.73rem;color:var(--muted);line-height:1.65;margin-bottom:14px">Откроется Last.fm: войди в нужный аккаунт и разреши доступ. Это делается один раз для всех устройств.</p>
+    <button class="btn btn-lastfm" onclick="doAuth('${slot}')">Подключить через Last.fm →</button>
   </div>`;
 }
-function saveSetup() {
-  S.apiKey = document.getElementById('k').value.trim();
-  S.apiSecret = document.getElementById('s').value.trim();
-  if (!S.apiKey || !S.apiSecret) { S.lastError='Заполни оба поля'; render(); return; }
-  S.lastError = null; save(); S.screen='connect'; render();
-}
 
-/* Auth pending */
-function renderAuthPending() {
-  const label = S.pendingWhich==='me' ? 'твой аккаунт' : 'аккаунт партнёра';
-  document.getElementById('app').innerHTML = `<div class="fade-in">
-    ${hdr()}
-    <div class="auth-box">
-      <div class="spinner"></div>
-      <p>Получаем сессию (${label})…</p>
+function renderSetup(d) {
+  const oneDone = !!(d.accounts.a || d.accounts.b);
+  return `${hdr()}
+    ${alertHtml(d)}
+    <div class="section"><div class="section-label">Аккаунт 1</div>${accountBlock('a', d.accounts.a, 'подключён')}</div>
+    <div class="section"><div class="section-label">Аккаунт 2</div>${accountBlock('b', d.accounts.b, 'подключён')}
+      ${oneDone ? `<div class="notice">Last.fm запоминает вход в браузере. Прежде чем подключать второй аккаунт, выйди из Last.fm в этом браузере (last.fm → Log out), иначе он снова подставит первый.</div>` : ''}
     </div>
-  </div>`;
+    ${S.error ? `<div class="error-msg">${esc(S.error)}</div>` : ''}
+    <div class="footer-row"><button class="btn btn-ghost btn-sm" onclick="logout()">выйти с этого устройства</button></div>`;
 }
 
-/* Connect */
-function renderConnect() {
-  const meOk = !!S.me.sessionKey, pOk = !!S.partner.sessionKey;
+function renderSession(d) {
+  const s = d.session;
+  const from = d.accounts[s.from].username, to = d.accounts[s.to].username;
+  const np = s.nowPlaying;
+  return `
+    <div class="flow-row active">
+      <span class="flow-name">${esc(from)}</span><span class="flow-spacer"></span>
+      <span class="flow-arrow">→</span><span class="flow-spacer"></span>
+      <span class="flow-name">${esc(to)}</span>
+    </div>
+    <div class="dj-area">
+      <button class="dj-btn on" onclick="stopSession()" ${S.busy ? 'disabled' : ''}>
+        <div class="waveform"><div class="wb"></div><div class="wb"></div><div class="wb"></div><div class="wb"></div><div class="wb"></div></div>
+        <div class="dj-label">стоп</div>
+      </button>
+      <div class="dj-caption"><div class="dj-caption-text active">идёт синхронизация · ${s.synced} за сессию</div></div>
+      <div class="meta">запущено с <b>${esc(s.startedBy)}</b> в ${hhmm(s.startedAt)}<br>
+        последняя проверка: <span data-ago="${s.lastSyncAt || ''}">${agoText(s.lastSyncAt)}</span><br>
+        работает на сервере: вкладку можно закрыть</div>
+    </div>
+    <div class="np active">
+      <div class="np-label"><div class="live"></div>сейчас играет у ${esc(from)}</div>
+      ${np ? `<div class="np-track">${esc(np.title)}</div><div class="np-artist">${esc(np.artist)}${np.album ? ' · ' + esc(np.album) : ''}</div>`
+           : `<div class="np-empty">ничего не играет</div>`}
+    </div>`;
+}
 
-  const pill = (label, name, which) => `
-    <div class="user-pill">
-      <div class="user-pill-left">
-        <div class="dot on"></div>
-        <div>
-          <div class="pill-label">${label}</div>
-          <div class="pill-name">${name}</div>
-        </div>
+function renderIdle(d) {
+  const a = esc(d.accounts.a.username), b = esc(d.accounts.b.username);
+  return `
+    <div class="section" style="margin-top:8px">
+      <div class="section-label">слушаем вместе: чья музыка играет?</div>
+      <div class="dir-grid">
+        <button class="dir-btn" onclick="startSession('a')" ${S.busy ? 'disabled' : ''}>
+          <span class="dir-names">${a}<span class="arr">→</span>${b}</span><span class="dir-note">треки ${a} копируются ${b}</span>
+        </button>
+        <button class="dir-btn" onclick="startSession('b')" ${S.busy ? 'disabled' : ''}>
+          <span class="dir-names">${b}<span class="arr">→</span>${a}</span><span class="dir-note">треки ${b} копируются ${a}</span>
+        </button>
       </div>
-      <button class="btn btn-ghost btn-sm btn-danger" onclick="disconnect('${which}')">Выйти</button>
+      <div class="meta">сейчас сессия не идёт ни на одном устройстве</div>
     </div>`;
-
-  const loginCard = (which, hint) => `
-    <div class="card">
-      <p style="font-size:.73rem;color:var(--muted);line-height:1.65;margin-bottom:14px">
-        Нажми кнопку — откроется Last.fm, войди там в <strong>${hint}</strong>
-        и разреши доступ. Пароль сюда вводить не нужно.
-      </p>
-      <button class="btn btn-lastfm" onclick="doAuth('${which}')">Войти через Last.fm →</button>
-    </div>`;
-
-  document.getElementById('app').innerHTML = `<div class="fade-in">
-    ${hdr()}
-    ${S.lastError ? `<div class="error-msg" style="margin-bottom:16px">${S.lastError}</div>` : ''}
-
-    <div class="section">
-      <div class="section-label">Мой аккаунт</div>
-      ${meOk ? pill('мой аккаунт', S.me.username, 'me') : loginCard('me', 'свой аккаунт')}
-    </div>
-
-    <div class="section">
-      <div class="section-label">Аккаунт партнёра</div>
-      ${pOk ? pill('аккаунт партнёра', S.partner.username, 'partner') : loginCard('partner', 'аккаунт партнёра')}
-      ${!pOk ? `<div class="notice" style="margin-top:10px">
-        Нажми кнопку и <strong>попроси партнёра залогиниться</strong> у тебя на экране —
-        или сделай это сам если знаешь его данные. На компе партнёра всё то же самое,
-        только "мой" и "партнёра" меняются местами.
-      </div>` : ''}
-    </div>
-
-    <div class="btn-row">
-      <button class="btn btn-ghost" onclick="S.screen='setup';S.lastError=null;render()">← ключи</button>
-      <button class="btn btn-primary btn-full" onclick="S.screen='main';render()"
-        ${meOk && pOk ? '' : 'disabled'}>Готово →</button>
-    </div>
-  </div>`;
 }
 
-/* Main */
 function renderMain() {
-  const np = S.nowPlaying;
-  const logHtml = S.log.length
-    ? S.log.map(e=>`<div class="log-row"><span class="log-t">${e.time}</span><span class="log-m ${e.type}">${e.text}</span></div>`).join('')
+  const d = S.data;
+  if (!d) return `${hdr()}<div class="auth-box"><div class="spinner"></div></div>`;
+  if (!d.accounts.a || !d.accounts.b) return renderSetup(d);
+
+  const logHtml = d.log.length
+    ? d.log.map((e) => `<div class="log-row"><span class="log-t">${hhmm(e.t)}</span><span class="log-m ${esc(e.type)}">${esc(e.text)}</span></div>`).join('')
     : `<div class="log-empty">пока тихо…</div>`;
 
-  document.getElementById('app').innerHTML = `<div class="fade-in">
-    ${hdr()}
-
-    <div class="flow-row ${S.djMode ? 'active' : ''}">
-      <span class="flow-name">${S.me.username}</span>
-      <span class="flow-spacer"></span>
-      <span class="flow-arrow">→</span>
-      <span class="flow-spacer"></span>
-      <span class="flow-name">${S.partner.username}</span>
+  return `${hdr()}
+    ${alertHtml(d)}
+    ${d.session ? renderSession(d) : renderIdle(d)}
+    ${S.error === 'offline' ? `<div class="error-msg">Нет связи с сервером. Если сессия идёт, она продолжается; показанное здесь может быть устаревшим.</div>`
+      : S.error ? `<div class="error-msg">${esc(S.error)}</div>` : ''}
+    <div class="stats" style="margin-top:14px">
+      <div class="stat"><div class="stat-n">${d.totalSynced}</div><div class="stat-l">всего скробблов</div></div>
+      <div class="stat"><div class="stat-n">${d.session ? d.session.synced : 0}</div><div class="stat-l">за сессию</div></div>
     </div>
-
-    <div class="dj-area">
-      <button class="dj-btn ${S.djMode ? 'on' : 'off'}"
-        onclick="${S.djMode ? 'stopDJ()' : 'startDJ()'}">
-        ${S.djMode
-          ? `<div class="waveform"><div class="wb"></div><div class="wb"></div><div class="wb"></div><div class="wb"></div><div class="wb"></div></div>
-             <div class="dj-label">стоп</div>`
-          : `<div class="dj-icon">♫</div>
-             <div class="dj-label">я DJ</div>`}
-      </button>
-      <div class="dj-caption">
-        <div class="dj-caption-text ${S.djMode ? 'active' : ''}">
-          ${S.djMode
-            ? `мои треки идут к ${S.partner.username} · ${S.sessionSynced} за сессию`
-            : 'нажми, чтобы начать синхронизацию'}
-        </div>
-      </div>
+    <div class="section" style="margin-top:10px"><div class="section-label">лог</div><div class="log">${logHtml}</div></div>
+    <div class="accounts-line">
+      ${esc(d.accounts.a.username)}<button class="linklike" onclick="disconnectAccount('a')">отключить</button><br>
+      ${esc(d.accounts.b.username)}<button class="linklike" onclick="disconnectAccount('b')">отключить</button>
     </div>
-
-    <div class="np ${S.djMode ? 'active' : ''}">
-      ${S.djMode
-        ? `<div class="np-label"><div class="live"></div>сейчас у меня</div>`
-        : `<div class="np-label">последнее</div>`}
-      ${np
-        ? `<div class="np-track">${np.title}</div>
-           <div class="np-artist">${np.artist}${np.album?' · '+np.album:''}</div>`
-        : `<div class="np-empty">ничего не играет</div>`}
-    </div>
-
-    <div class="stats" style="margin-top:10px">
-      <div class="stat"><div class="stat-n">${S.totalSynced}</div><div class="stat-l">всего скробблов</div></div>
-      <div class="stat"><div class="stat-n">${S.sessionSynced}</div><div class="stat-l">за сессию</div></div>
-    </div>
-
-    <div class="section" style="margin-top:10px">
-      <div class="section-label">лог</div>
-      <div class="log">${logHtml}</div>
-    </div>
-
-    ${S.lastError === 'session_invalid' || S.lastError === 'session_missing' ? `
-      <div class="error-msg" style="margin-top:10px">
-        ⚠ Session key аккаунта <strong>${S.partner.username || 'партнёра'}</strong> не работает.
-        Нужно переподключить его аккаунт.
-        <div style="margin-top:8px">
-          <button class="btn btn-primary btn-sm" onclick="reconnectPartner()">Переподключить →</button>
-        </div>
-      </div>` : S.lastError ? `<div class="error-msg" style="margin-top:10px">⚠ ${S.lastError}</div>` : ''}
-
-    <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-ghost btn-sm"
-        onclick="if(S.djMode)stopDJ();S.screen='connect';render()">изменить аккаунты</button>
-      <button class="btn btn-ghost btn-sm" onclick="hardReset()" style="color:var(--muted2);border-color:var(--border)">сбросить всё</button>
-    </div>
-  </div>`;
+    <div class="footer-row"><button class="btn btn-ghost btn-sm" onclick="logout()">выйти с этого устройства</button></div>`;
 }
 
-// ─── Router ───────────────────────────────────────────────────────────────────
 function render() {
-  if      (S.screen==='setup')        renderSetup();
-  else if (S.screen==='connect')      renderConnect();
-  else if (S.screen==='auth_pending') renderAuthPending();
-  else if (S.screen==='main')         renderMain();
+  const animate = S.renderedScreen !== S.screen;
+  S.renderedScreen = S.screen;
+  let html;
+  if (S.screen === 'login') html = renderLogin();
+  else if (S.screen === 'main') html = renderMain();
+  else html = `${hdr()}<div class="auth-box"><div class="spinner"></div></div>`;
+  const app = document.getElementById('app');
+  // пока человек вводит пароль, не трогаем поле при перерисовке
+  const typed = S.screen === 'login' ? document.getElementById('pw')?.value : null;
+  app.innerHTML = `<div class="${animate ? 'fade-in' : ''}">${html}</div>`;
+  if (typed) document.getElementById('pw').value = typed;
 }
 
+// ─── Старт ────────────────────────────────────────────────────────────────────
 async function init() {
-  load();
-  if (await handleCallback()) return;
-  if (!S.apiKey || !S.apiSecret)                       S.screen = 'setup';
-  else if (!S.me.sessionKey || !S.partner.sessionKey)  S.screen = 'connect';
-  else                                                   S.screen = 'main';
+  // Вернулись с Last.fm после авторизации? Запоминаем токен и убираем его из адреса.
+  const p = new URLSearchParams(location.search);
+  if (p.get('auth') && p.get('token')) {
+    try { localStorage.setItem(PENDING_KEY, JSON.stringify({ slot: p.get('auth'), token: p.get('token') })); } catch {}
+    history.replaceState({}, '', location.pathname);
+  }
+
+  S.pw = localStorage.getItem(PW_KEY) || '';
+  if (!S.pw) { S.screen = 'login'; render(); return; }
+
+  S.screen = 'loading'; render();
+  try {
+    setData(await api('/api/state'));
+    await processPending();
+    S.screen = 'main';
+    startPolling();
+  } catch (e) {
+    if (e.status === 401) return logout('Пароль больше не подходит');
+    S.screen = 'main'; S.error = 'offline';
+  }
   render();
 }
 
