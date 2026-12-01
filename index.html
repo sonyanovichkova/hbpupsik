@@ -43,7 +43,10 @@
 
     /* Заголовок-картинки: файлы left.svg, right.svg, mobile.svg лежат в репозитории рядом с index.html */
     .banner { display: block; }
-    .banner-m { width: 100%; height: auto; margin-bottom: 36px; }
+    .banner-m { position: fixed; top: 0; left: 0; z-index: 10; width: 100%; height: auto; padding: 20px 20px 12px; background: var(--bg); }
+    /* место под фиксированный заголовок: его высота (по пропорции 2406×275) + отступы */
+    @media (max-width: 899px) { body { padding-top: calc((100vw - 40px) * 0.1143 + 32px + 16px); } }
+    body .dj-area { margin-top: -24px; padding-top: 0; } /* верх круга — вплотную к заголовку; на десктопе на одной линии с боковыми логотипами */
     .banner-l, .banner-r { display: none; }
     @media (min-width: 900px) {
       .banner-m { display: none; }
@@ -53,7 +56,6 @@
         max-width: calc((100vw - 500px) / 2 - 28px); /* не наезжать на контент */
         object-fit: contain; pointer-events: none; user-select: none;
       }
-      body .dj-area { margin-top: -24px; padding-top: 0; } /* верх круга — на одной линии с боковыми логотипами (28px) */
       .banner-l { left: 28px; object-position: left center; }
       .banner-r { right: 28px; object-position: right center; }
     }
@@ -269,7 +271,7 @@
     @keyframes fi { from{opacity:0;transform:translateY(5px)} to{opacity:1;transform:translateY(0)} }
 
     /* ── сессия, алерты, список аккаунтов ── */
-    :root { --orange: #f0892a; }
+    :root { --orange: #ffffff; }
 
     .alert {
       font-size: 0.75rem; line-height: 1.65; color: var(--text);
@@ -325,7 +327,7 @@
       -webkit-tap-highlight-color: transparent;
     }
     .pick-av { width: 120px; height: 120px; --ring-w: 4px; border-radius: 50%; transition: transform .2s, box-shadow .2s; }
-    .pick-card:hover .pick-av { transform: scale(1.05); box-shadow: 0 0 40px rgba(240,137,42,.3); }
+    .pick-card:hover .pick-av { transform: scale(1.05); box-shadow: 0 0 40px rgba(255,255,255,.3); }
     .pick-card:active .pick-av { transform: scale(.98); }
 
     .me-chip { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: .8rem; margin-bottom: 4px; }
@@ -338,7 +340,7 @@
       width: 100%; height: 100%; border-radius: 50%; padding: 24px; box-sizing: border-box;
       --ring-w: 4px;
       background: repeating-radial-gradient(circle at center, #0b0b0b 0 2px, #171717 2px 4px);
-      box-shadow: 0 0 0 1px #2a2a2a, 0 10px 40px rgba(0,0,0,.6), 0 0 70px rgba(240,137,42,.2);
+      box-shadow: 0 0 0 1px #2a2a2a, 0 10px 40px rgba(0,0,0,.6), 0 0 70px rgba(255,255,255,.2);
       animation: recspin 8s linear infinite;
     }
     @keyframes recspin { to { transform: rotate(360deg); } }
