@@ -36,23 +36,28 @@
       font-family: 'Commit Mono', ui-monospace, monospace;
       min-height: 100vh;
       display: flex;
-      justify-content: center;
-      padding: 40px 20px 80px;
+      flex-direction: column;
+      align-items: center;
+      padding: 28px 20px 80px;
+    }
+
+    /* Заголовок-картинки: файлы left.svg, right.svg, mobile.svg лежат в репозитории рядом с index.html */
+    .banner { display: block; }
+    .banner-m { width: 100%; height: auto; margin-bottom: 36px; }
+    .banner-l, .banner-r { display: none; }
+    @media (min-width: 900px) {
+      .banner-m { display: none; }
+      .banner-l, .banner-r {
+        display: block; position: fixed; top: 28px;
+        height: calc(100vh - 56px); width: auto;
+        max-width: calc((100vw - 500px) / 2 - 28px); /* не наезжать на контент */
+        object-fit: contain; pointer-events: none; user-select: none;
+      }
+      .banner-l { left: 28px; object-position: left center; }
+      .banner-r { right: 28px; object-position: right center; }
     }
 
     #app { width: 100%; max-width: 440px; }
-
-    .header {
-      display: flex; align-items: baseline; gap: 10px;
-      margin-bottom: 40px;
-    }
-    .logo {
-      font-family: 'Syne', sans-serif;
-      font-size: 1.25rem; font-weight: 800;
-      letter-spacing: -0.02em;
-    }
-    .logo span { color: var(--accent); }
-    .logo-sub { font-size: 0.72rem; color: var(--muted); letter-spacing: 0.05em; }
 
     .section { margin-bottom: 24px; }
     .section-label {
@@ -362,6 +367,9 @@
   </style>
 </head>
 <body>
+<img class="banner banner-l" src="left.svg" alt="Last.fm">
+<img class="banner banner-r" src="right.svg" alt="Together">
+<img class="banner banner-m" src="mobile.svg" alt="Last.fm Together">
 <div id="app"></div>
 <script>
 // ─── Настройка ────────────────────────────────────────────────────────────────
@@ -573,15 +581,14 @@ async function submitLogin() {
 }
 
 // ─── Экраны ───────────────────────────────────────────────────────────────────
-const hdr = () => `<div class="header"><div class="logo">last<span>.fm</span> together</div><div class="logo-sub">sync</div></div>`;
 
 function renderLoading() {
-  return `${hdr()}<div class="auth-box"><div class="spinner"></div></div>`;
+  return `<div class="auth-box"><div class="spinner"></div></div>`;
 }
 
 function renderLogin() {
   const misconfigured = API_BASE.includes('YOUR-SUBDOMAIN');
-  return `${hdr()}
+  return `
     <div class="section">
       <div class="section-label">вход</div>
       <div class="card">
@@ -633,7 +640,7 @@ function accountBlock(slot, acc, label) {
 
 function renderSetup(d) {
   const oneDone = !!(d.accounts.a || d.accounts.b);
-  return `${hdr()}
+  return `
     ${alertHtml(d)}
     <div class="section"><div class="section-label">Аккаунт 1</div>${accountBlock('a', d.accounts.a, 'подключён')}</div>
     <div class="section"><div class="section-label">Аккаунт 2</div>${accountBlock('b', d.accounts.b, 'подключён')}
@@ -645,7 +652,7 @@ function renderSetup(d) {
 
 // Шаг 1: «Это Соня или Миша?»
 function renderPick1() {
-  return `${hdr()}
+  return `
     <div class="section">
       <div class="section-label">это кто?</div>
       <div class="pick-grid">
@@ -662,7 +669,7 @@ function renderPick1() {
 // Шаг 2 (один раз за всё время): какой аккаунт Last.fm чей
 function renderPick2(d) {
   const name = PEOPLE[S.me].name;
-  return `${hdr()}
+  return `
     <div class="section">
       <div class="section-label">${name}, какой из аккаунтов Last.fm твой?</div>
       <div class="dir-grid">
@@ -677,9 +684,8 @@ function renderPick2(d) {
 
 // Сессия не идёт: большая круглая кнопка
 function renderIdle() {
-  const me = PEOPLE[S.me], partner = PEOPLE[otherPerson(S.me)];
+  const partner = PEOPLE[otherPerson(S.me)];
   return `
-    <div class="me-chip"><div class="me-av ring">${avatar(S.me)}</div><span>${me.name}</span></div>
     <div class="dj-area">
       <button class="dj-btn off" onclick="startMine()" ${S.busy ? 'disabled' : ''}>
         <div class="dj-label">стартуем</div>
@@ -694,9 +700,7 @@ function renderSession(d) {
   const s = d.session;
   const person = personOfSlot(d, s.from);
   const np = s.nowPlaying;
-  const me = PEOPLE[S.me];
   return `
-    <div class="me-chip"><div class="me-av ring">${avatar(S.me)}</div><span>${me.name}</span></div>
     <div class="dj-area">
       <div class="rec-wrap ${S.armed ? 'armed' : ''}" onclick="armRecord()">
         <div class="record ring">${avatar(person)}</div>
@@ -725,7 +729,7 @@ function renderMain(d) {
 
   const accountLine = (slot) => `<b>${PEOPLE[personOfSlot(d, slot)].name}</b> · ${esc(d.accounts[slot].username)}<button class="linklike" onclick="disconnectAccount('${slot}')">отключить</button>`;
 
-  return `${hdr()}
+  return `
     ${alertHtml(d)}
     ${d.session ? renderSession(d) : renderIdle()}
     ${S.error === 'offline' ? `<div class="error-msg">Нет связи с сервером. Если сессия идёт, она продолжается; показанное здесь может быть устаревшим.</div>`
@@ -746,7 +750,7 @@ function renderMain(d) {
 }
 
 function renderOffline() {
-  return `${hdr()}
+  return `
     <div class="card">
       <p style="font-size:.78rem;color:var(--muted);line-height:1.65;margin-bottom:14px">Нет связи с сервером. Если сессия идёт, она продолжается. Проверю ещё раз через несколько секунд.</p>
       <button class="btn btn-primary btn-full" onclick="refresh()">Попробовать сейчас</button>
