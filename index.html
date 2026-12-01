@@ -174,6 +174,7 @@
       text-transform: uppercase; color: var(--muted);
     }
     .dj-btn.on .dj-label { color: var(--accent); }
+    .partner-start { margin-top: 14px; text-align: center; }
     .dj-caption { margin-top: 16px; text-align: center; }
     .dj-caption-text { font-size: 0.75rem; color: var(--muted); }
     .dj-caption-text.active { color: var(--accent); }
@@ -373,8 +374,8 @@ const ME_KEY = 'lft_me';
 
 // Фото лежат в репозитории рядом с index.html: sonya.webp и misha.webp
 const PEOPLE = {
-  sonya: { name: 'Соня', dat: 'Соне', photo: 'sonya.webp', initial: 'С' },
-  misha: { name: 'Миша', dat: 'Мише', photo: 'misha.webp', initial: 'М' },
+  sonya: { name: 'Соня', dat: 'Соне', gen: 'Сони', photo: 'sonya.webp', initial: 'С' },
+  misha: { name: 'Миша', dat: 'Мише', gen: 'Миши', photo: 'misha.webp', initial: 'М' },
 };
 const otherPerson = (p) => (p === 'sonya' ? 'misha' : 'sonya');
 
@@ -486,6 +487,11 @@ const stopSession = () => act(async () => setData(await api('/api/session/stop',
 
 function startMine() {
   const slot = S.data && slotOfPerson(S.data, S.me);
+  if (slot) return startSession(slot);
+}
+
+function startPartner() {
+  const slot = S.data && slotOfPerson(S.data, otherPerson(S.me));
   if (slot) return startSession(slot);
 }
 
@@ -680,7 +686,7 @@ function renderIdle() {
         <div class="dj-label">начать<br>DJ mode</div>
       </button>
       <div class="dj-caption"><div class="dj-caption-text">твои треки пойдут ${partner.dat}</div></div>
-      <div class="meta">сейчас сессия не идёт ни на одном устройстве</div>
+      <div class="partner-start"><button class="btn btn-ghost btn-sm" onclick="startPartner()" ${S.busy ? 'disabled' : ''}>включить DJ mode ${partner.gen}</button></div>
     </div>`;
 }
 
