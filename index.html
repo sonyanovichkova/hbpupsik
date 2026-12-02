@@ -44,7 +44,10 @@
     .banner-m { position: fixed; top: 0; left: 0; z-index: 10; width: 100%; height: auto; padding: 20px 20px 12px; }
     /* место под фиксированный заголовок: его высота (по пропорции 2406×275) + отступы */
     @media (max-width: 899px) { body { padding-top: calc((100vw - 40px) * 0.1143 + 32px + 16px); } }
-    body .dj-area { margin-top: -24px; padding-top: 0; } /* верх круга — вплотную к заголовку; на десктопе на одной линии с боковыми логотипами */
+    :root { --band: 12px; } /* ширина чёрного кольца с канавками вокруг фото */
+    body .dj-area { margin-top: calc(-1 * var(--band)); padding-top: 0; }
+    /* на десктопе верх пластинки — на одной линии с боковыми логотипами (28px) */
+    @media (min-width: 900px) { body .dj-area { margin-top: 0; } }
     .banner-l, .banner-r { display: none; }
     @media (min-width: 900px) {
       .banner-m { display: none; }
@@ -150,7 +153,7 @@
       align-items: center; padding: 28px 0 22px;
     }
     .dj-btn {
-      width: 172px; height: 172px; margin: 24px; /* 172 + 2×24 = 220, как у пластинки */ border-radius: 50%;
+      width: 172px; height: 172px; margin: var(--band); /* та же общая высота, что и у пластинки: ничего не прыгает */ border-radius: 50%;
       border: none; cursor: pointer; outline: none;
       display: flex; flex-direction: column;
       align-items: center; justify-content: center; gap: 6px;
@@ -299,6 +302,8 @@
 
     .footer-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 22px; }
     .accounts-line { font-size: .68rem; color: var(--muted); margin-top: 22px; line-height: 1.9; }
+    .accounts-row { display: flex; flex-wrap: wrap; column-gap: 12px; font-size: .64rem; }
+    .accounts-row .acc { white-space: nowrap; }
     .accounts-line b { color: var(--text); font-weight: 400; }
     .linklike { background: none; border: none; color: var(--muted); font: inherit; cursor: pointer;
       text-decoration: underline; padding: 0; margin-left: 6px; }
@@ -333,9 +338,9 @@
     .me-av .av-fallback { font-size: .8rem; }
 
     /* крутящаяся пластинка */
-    .rec-wrap { position: relative; width: 220px; height: 220px; margin: 0 auto; border-radius: 50%; -webkit-tap-highlight-color: transparent; }
+    .rec-wrap { position: relative; width: calc(172px + 2 * var(--band)); height: calc(172px + 2 * var(--band)); margin: 0 auto; border-radius: 50%; -webkit-tap-highlight-color: transparent; }
     .record {
-      width: 100%; height: 100%; border-radius: 50%; padding: 24px; box-sizing: border-box;
+      width: 100%; height: 100%; border-radius: 50%; padding: var(--band); box-sizing: border-box;
       --ring-w: 4px;
       background: repeating-radial-gradient(circle at center, #0b0b0b 0 2px, #171717 2px 4px);
       box-shadow: 0 0 0 1px #2a2a2a, 0 10px 40px rgba(0,0,0,.6), 0 0 70px rgba(255,255,255,.2);
@@ -345,7 +350,7 @@
     @media (prefers-reduced-motion: reduce) { .record { animation: none; } }
 
     .stop-overlay {
-      position: absolute; inset: 24px; border-radius: 50%;
+      position: absolute; inset: var(--band); border-radius: 50%;
       display: flex; align-items: center; justify-content: center;
       background: rgba(13,13,13,.62);
       opacity: 0; pointer-events: none; transition: opacity .2s;
@@ -728,7 +733,7 @@ function renderMain(d) {
     ? d.log.map((e) => `<div class="log-row"><span class="log-t">${hhmm(e.t)}</span><span class="log-m ${esc(e.type)}">${esc(e.text)}</span></div>`).join('')
     : `<div class="log-empty">пока тихо…</div>`;
 
-  const accountLine = (slot) => `<b>${PEOPLE[personOfSlot(d, slot)].name}</b> · ${esc(d.accounts[slot].username)}<button class="linklike" onclick="disconnectAccount('${slot}')">отключить</button>`;
+  const accountLine = (slot) => `<span class="acc"><b>${PEOPLE[personOfSlot(d, slot)].name}</b> · ${esc(d.accounts[slot].username)}<button class="linklike" onclick="disconnectAccount('${slot}')">отключить</button></span>`;
 
   return `
     ${alertHtml(d)}
@@ -741,7 +746,7 @@ function renderMain(d) {
     </div>
     <div class="section" style="margin-top:10px"><div class="section-label">лог</div><div class="log">${logHtml}</div></div>
     <div class="accounts-line">
-      ${accountLine('a')}<br>${accountLine('b')}<br>
+      <div class="accounts-row">${accountLine('a')}${accountLine('b')}</div>
       <button class="linklike" style="margin-left:0" onclick="resetOwners()">аккаунты перепутаны?</button>
     </div>
     <div class="footer-row">
